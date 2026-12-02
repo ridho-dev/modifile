@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  FileSpreadsheet,
   FileText,
   Loader2,
   RefreshCw,
@@ -24,7 +25,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useTemplates } from "@/context/templates-context";
-import { parseDocxTemplate, type ParsedDocxTemplate } from "@/lib/docx/parser";
+import {
+  detectTemplateFileType,
+  parseTemplateFile,
+  type ParsedTemplateFile,
+} from "@/lib/templates/file-processor";
 import { cn, formatFileSize } from "@/lib/utils";
 import type { TemplateRecord } from "@/types/template";
 
@@ -48,7 +53,7 @@ export function UpdateTemplateModal({
   const [templateName, setTemplateName] = useState("");
   const [newFile, setNewFile] = useState<File | null>(null);
   const [parsedPreview, setParsedPreview] =
-    useState<ParsedDocxTemplate | null>(null);
+    useState<ParsedTemplateFile | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
@@ -71,31 +76,32 @@ export function UpdateTemplateModal({
     if (!file) return;
     setErrorMessage(null);
 
-    if (!file.name.toLowerCase().endsWith(".docx")) {
+    const detectedType = detectTemplateFileType(file.name);
+    if (!detectedType) {
       const msg =
-        "Format file tidak didukung. Harap pilih file Microsoft Word berformat .docx.";
+        "Format file tidak didukung. Harap pilih file Microsoft Word (.docx) atau Excel (.xlsx).";
       setErrorMessage(msg);
       setNewFile(null);
       setParsedPreview(null);
-      toast.error("Format file bukan .docx", { description: msg });
+      toast.error("Format file tidak didukung", { description: msg });
       return;
     }
 
     setIsScanning(true);
     try {
       const buffer = await file.arrayBuffer();
-      const parsed = parseDocxTemplate(buffer);
+      const parsed = parseTemplateFile(file.name, buffer);
       setNewFile(file);
       setParsedPreview(parsed);
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : "File .docx rusak atau tidak dapat dipindai.";
+          : "File template rusak atau tidak dapat dipindai.";
       setErrorMessage(msg);
       setNewFile(null);
       setParsedPreview(null);
-      toast.error("Gagal memindai file Word", { description: msg });
+      toast.error("Gagal memindai file template", { description: msg });
     } finally {
       setIsScanning(false);
     }
@@ -141,6 +147,9 @@ export function UpdateTemplateModal({
     }
   };
 
+  const currentIsExcel = template?.fileType === "xlsx";
+  const newIsExcel = parsedPreview?.fileType === "xlsx";
+
   return (
     <Dialog
       open={open}
@@ -158,8 +167,10 @@ export function UpdateTemplateModal({
           </DialogTitle>
           <DialogDescription>
             Ganti file{" "}
-            <code className="font-mono text-xs text-slate-700">.docx</code>{" "}
-            dengan versi terbaru atau ubah nama template tanpa menghapus riwayatnya.
+            <code className="font-mono text-xs text-slate-700">
+              {currentIsExcel ? ".xlsx" : ".docx"}
+            </code>{" "}
+            dengan versi terbaru Anda atau ubah nama template tanpa menghapus riwayatnya.
           </DialogDescription>
         </DialogHeader>
 
@@ -196,7 +207,7 @@ export function UpdateTemplateModal({
             {/* Replacement File Picker */}
             <div className="space-y-2">
               <Label htmlFor="update-docx-file">
-                Ganti File Word (.docx){" "}
+                Ganti File {currentIsExcel ? "Excel (.xlsx)" : "Word (.docx)"}{" "}
                 <span className="font-normal text-slate-400">(opsional)</span>
               </Label>
 
@@ -204,7 +215,7 @@ export function UpdateTemplateModal({
                 ref={fileInputRef}
                 id="update-docx-file"
                 type="file"
-                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                accept=".docx,.xlsx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 className="sr-only"
                 onChange={(e) => {
                   void handleFileSelection(e.target.files?.[0]);
@@ -248,20 +259,38 @@ export function UpdateTemplateModal({
                         <UploadCloud className="h-5 w-5" />
                       </div>
                       <p className="text-sm font-semibold text-slate-800">
-                        Pilih file .docx baru atau tarik ke sini
+                        Pilih file {currentIsExcel ? ".xlsx" : ".docx"} baru atau tarik ke sini
                       </p>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Biarkan kosong jika hanya ingin mengubah nama template
+                        Mendukung .docx &amp; .xlsx — biarkan kosong jika hanya mengubah nama
                       </p>
                     </>
                   )}
                 </div>
               ) : (
-                <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5">
+                <div
+                  className={cn(
+                    "rounded-xl border p-3.5",
+                    newIsExcel
+                      ? "border-emerald-200/80 bg-emerald-50/40"
+                      : "border-indigo-200/80 bg-indigo-50/40"
+                  )}
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-indigo-600 shadow-2xs ring-1 ring-indigo-100">
-                        <FileText className="h-5 w-5" />
+                      <div
+                        className={cn(
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white shadow-2xs ring-1",
+                          newIsExcel
+                            ? "text-emerald-600 ring-emerald-100"
+                            : "text-indigo-600 ring-indigo-100"
+                        )}
+                      >
+                        {newIsExcel ? (
+                          <FileSpreadsheet className="h-5 w-5" />
+                        ) : (
+                          <FileText className="h-5 w-5" />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">
@@ -273,7 +302,8 @@ export function UpdateTemplateModal({
                             <>
                               <span>•</span>
                               <span>
-                                Kertas {parsedPreview.paperSize.label}
+                                {newIsExcel ? "Excel (.xlsx)" : "Word (.docx)"} ·{" "}
+                                {parsedPreview.paperSize.label}
                               </span>
                             </>
                           )}
@@ -299,8 +329,8 @@ export function UpdateTemplateModal({
                   </div>
 
                   {parsedPreview && (
-                    <div className="mt-3 border-t border-indigo-100 pt-2.5">
-                      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-indigo-800">
+                    <div className="mt-3 border-t border-slate-200/70 pt-2.5">
+                      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-800">
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                         <span>
                           {parsedPreview.fields.length > 0

@@ -20,17 +20,16 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function convertWithWordCom(
-  inputDocx: string,
-  outputPdf: string
+async function runPowerShellConverter(
+  scriptName: string,
+  inputArgName: string,
+  inputPath: string,
+  outputPdf: string,
+  extraArgs: string[] = []
 ): Promise<boolean> {
   if (process.platform !== "win32") return false;
 
-  const scriptPath = path.join(
-    process.cwd(),
-    "scripts",
-    "convert-docx-to-pdf.ps1"
-  );
+  const scriptPath = path.join(process.cwd(), "scripts", scriptName);
   if (!(await fileExists(scriptPath))) return false;
 
   try {
@@ -43,10 +42,11 @@ async function convertWithWordCom(
         "Bypass",
         "-File",
         scriptPath,
-        "-InputDocx",
-        inputDocx,
+        inputArgName,
+        inputPath,
         "-OutputPdf",
         outputPdf,
+        ...extraArgs,
       ],
       {
         timeout: 60_000,
@@ -56,13 +56,13 @@ async function convertWithWordCom(
 
     return await fileExists(outputPdf);
   } catch (err) {
-    console.warn("Word COM PDF conversion failed:", err);
+    console.warn(`Office COM conversion (${scriptName}) failed:`, err);
     return false;
   }
 }
 
 async function convertWithLibreOffice(
-  inputDocx: string,
+  inputPath: string,
   outDir: string,
   expectedPdf: string
 ): Promise<boolean> {
@@ -79,7 +79,7 @@ async function convertWithLibreOffice(
     try {
       await execFileAsync(
         bin,
-        ["--headless", "--convert-to", "pdf", "--outdir", outDir, inputDocx],
+        ["--headless", "--convert-to", "pdf", "--outdir", outDir, inputPath],
         {
           timeout: 60_000,
           windowsHide: true,
@@ -103,31 +103,68 @@ export async function POST(request: Request) {
     const rawBuffer = await request.arrayBuffer();
     if (!rawBuffer || rawBuffer.byteLength === 0) {
       return NextResponse.json(
-        { error: "File dokumen .docx kosong." },
+        { error: "File dokumen kosong." },
         { status: 400 }
       );
     }
 
+    const headerType = request.headers.get("X-Modifile-File-Type");
+    const contentType = request.headers.get("Content-Type") ?? "";
+    const isXlsx =
+      headerType === "xlsx" || contentType.includes("spreadsheetml");
+
     await fs.mkdir(tempDir, { recursive: true });
-    const inputDocx = path.join(tempDir, "document.docx");
+    const inputPath = path.join(tempDir, isXlsx ? "document.xlsx" : "document.docx");
     const outputPdf = path.join(tempDir, "document.pdf");
 
-    await fs.writeFile(inputDocx, Buffer.from(rawBuffer));
+    await fs.writeFile(inputPath, Buffer.from(rawBuffer));
+
+    const rawSheetIndices = request.headers.get("X-Modifile-Sheet-Indices")?.trim() ?? "";
+    const validSheetIndices = /^\d+(,\d+)*$/.test(rawSheetIndices)
+      ? rawSheetIndices
+      : "";
 
     let engine: string | null = null;
 
-    if (await convertWithWordCom(inputDocx, outputPdf)) {
-      engine = "word-native";
-    } else if (await convertWithLibreOffice(inputDocx, tempDir, outputPdf)) {
-      engine = "libreoffice";
+    if (isXlsx) {
+      const excelExtraArgs = validSheetIndices
+        ? ["-SheetIndices", validSheetIndices]
+        : [];
+      if (
+        await runPowerShellConverter(
+          "convert-xlsx-to-pdf.ps1",
+          "-InputXlsx",
+          inputPath,
+          outputPdf,
+          excelExtraArgs
+        )
+      ) {
+        engine = "excel-native";
+      } else if (await convertWithLibreOffice(inputPath, tempDir, outputPdf)) {
+        engine = "libreoffice";
+      }
+    } else {
+      if (
+        await runPowerShellConverter(
+          "convert-docx-to-pdf.ps1",
+          "-InputDocx",
+          inputPath,
+          outputPdf
+        )
+      ) {
+        engine = "word-native";
+      } else if (await convertWithLibreOffice(inputPath, tempDir, outputPdf)) {
+        engine = "libreoffice";
+      }
     }
 
     if (!engine) {
       return NextResponse.json(
         {
-          error:
-            "Konverter PDF native (Microsoft Word / LibreOffice) tidak tersedia di server.",
-          fallbackAvailable: true,
+          error: isXlsx
+            ? "Konverter PDF native (Microsoft Excel / LibreOffice) tidak tersedia di server."
+            : "Konverter PDF native (Microsoft Word / LibreOffice) tidak tersedia di server.",
+          fallbackAvailable: !isXlsx,
         },
         { status: 503 }
       );
@@ -151,7 +188,6 @@ export async function POST(request: Request) {
           err instanceof Error
             ? err.message
             : "Terjadi kesalahan saat mengonversi ke PDF.",
-        fallbackAvailable: true,
       },
       { status: 500 }
     );

@@ -21,7 +21,8 @@ const META_KEY_STATS = "stats";
 interface MetaStatsRecord {
   key: string;
   totalGeneratedLetters: number;
-  seededSample: boolean;
+  seededSample?: boolean;
+  seededFlags?: Record<string, boolean>;
 }
 
 function isBrowser(): boolean {
@@ -80,8 +81,21 @@ function waitTransaction(tx: IDBTransaction): Promise<void> {
   });
 }
 
+function normalizeRecord(record: TemplateRecord): TemplateRecord {
+  const inferredType =
+    record.fileType ??
+    (record.originalFileName?.toLowerCase().endsWith(".xlsx")
+      ? "xlsx"
+      : "docx");
+  return {
+    ...record,
+    fileType: inferredType,
+  };
+}
+
 function toSummary(record: TemplateRecord): TemplateSummary {
-  const { fileData: _ignored, ...summary } = record;
+  const normalized = normalizeRecord(record);
+  const { fileData: _ignored, ...summary } = normalized;
   void _ignored;
   return summary;
 }
@@ -107,6 +121,7 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
         key: META_KEY_STATS,
         totalGeneratedLetters: 0,
         seededSample: false,
+        seededFlags: {},
       }
     );
   }
@@ -117,10 +132,14 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
     const store = tx.objectStore(STORE_TEMPLATES);
     const all = await promisifyRequest<TemplateRecord[]>(store.getAll());
     return all
-      .sort(
-        (a, b) =>
+      .sort((a, b) => {
+        if (a.groupId && b.groupId && a.groupId === b.groupId) {
+          return (a.groupOrder ?? 99) - (b.groupOrder ?? 99);
+        }
+        return (
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      )
+        );
+      })
       .map(toSummary);
   }
 
@@ -131,24 +150,29 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
     const record = await promisifyRequest<TemplateRecord | undefined>(
       store.get(id)
     );
-    return record ?? null;
+    return record ? normalizeRecord(record) : null;
   }
 
   async createTemplate(input: CreateTemplateInput): Promise<TemplateRecord> {
     const db = await this.getDb();
     const now = new Date().toISOString();
 
-    // Clone buffer to guarantee detached-buffer safety
     const clonedData = input.fileData.slice(0);
 
     const record: TemplateRecord = {
       id: generateId(),
       name: input.name.trim(),
       originalFileName: input.originalFileName,
+      fileType: input.fileType,
       fileSize: input.fileSize,
       fileData: clonedData,
       fields: input.fields,
       paperSize: input.paperSize,
+      groupId: input.groupId,
+      groupName: input.groupName,
+      groupOrder: input.groupOrder,
+      defaultKey: input.defaultKey,
+      isPlaceholder: input.isPlaceholder ?? false,
       createdAt: now,
       updatedAt: now,
       usageCount: 0,
@@ -161,8 +185,8 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
       templateId: record.id,
       templateName: record.name,
       timestamp: now,
-      details: input.isSample
-        ? `Template bawaan "${record.name}" disiapkan (${record.fields.length} variabel)`
+      details: input.defaultKey
+        ? `Grup ${record.groupName ?? "Default"} · "${record.name}" disiapkan (${record.fields.length} variabel)`
         : `Unggah template "${record.name}" (${record.fields.length} variabel)`,
     };
 
@@ -191,15 +215,20 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
       ...existing,
       name: input.name.trim(),
       updatedAt: now,
+      ...(input.groupId !== undefined
+        ? { groupId: input.groupId || undefined, groupName: input.groupName || undefined }
+        : {}),
       ...(hasNewFile && input.fileData
         ? {
             fileData: input.fileData.slice(0),
             originalFileName:
               input.originalFileName ?? existing.originalFileName,
+            fileType: input.fileType ?? existing.fileType,
             fileSize: input.fileSize ?? input.fileData.byteLength,
             fields: input.fields ?? existing.fields,
             paperSize: input.paperSize ?? existing.paperSize,
             isSample: false,
+            isPlaceholder: false,
           }
         : {}),
     };
@@ -265,7 +294,7 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
   async recordDocumentExport(params: {
     templateId: string;
     templateName: string;
-    format: "docx" | "pdf";
+    format: "docx" | "xlsx" | "pdf";
     fileName: string;
   }): Promise<void> {
     const db = await this.getDb();
@@ -278,9 +307,16 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
       totalGeneratedLetters: (meta.totalGeneratedLetters ?? 0) + 1,
     };
 
+    const activityType =
+      params.format === "pdf"
+        ? "export_pdf"
+        : params.format === "xlsx"
+          ? "export_xlsx"
+          : "export_docx";
+
     const activity: ActivityLog = {
       id: generateId(),
-      type: params.format === "pdf" ? "export_pdf" : "export_docx",
+      type: activityType,
       templateId: params.templateId,
       templateName: params.templateName,
       timestamp: now,
@@ -335,19 +371,22 @@ export class IndexedDBTemplateRepository implements TemplateRepository {
     };
   }
 
-  async hasSeededSample(): Promise<boolean> {
+  async hasSeededFlag(flagName: string): Promise<boolean> {
     const db = await this.getDb();
     const meta = await this.getMetaStats(db);
-    return Boolean(meta.seededSample);
+    return Boolean(meta.seededFlags?.[flagName]);
   }
 
-  async markSampleSeeded(): Promise<void> {
+  async markSeededFlag(flagName: string): Promise<void> {
     const db = await this.getDb();
     const meta = await this.getMetaStats(db);
     const tx = db.transaction(STORE_META, "readwrite");
     tx.objectStore(STORE_META).put({
       ...meta,
-      seededSample: true,
+      seededFlags: {
+        ...(meta.seededFlags ?? {}),
+        [flagName]: true,
+      },
     });
     await waitTransaction(tx);
   }

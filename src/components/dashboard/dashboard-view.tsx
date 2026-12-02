@@ -18,13 +18,16 @@ export function DashboardView() {
     isLoading,
     openUploadModal,
     deleteTemplate,
-    restoreSampleTemplate,
+    restoreDefaultGroup,
   } = useTemplates();
 
-  const firstTemplateId = templates[0]?.id;
+  const primaryTemplate =
+    templates.find((t) => t.defaultKey === "pergantian-user:dokumen") ??
+    templates[0];
 
-  const handleUploadAndOpen = () => {
+  const handleUploadAndOpen = (defaultGroupId?: string) => {
     openUploadModal({
+      defaultGroupId,
       onSuccess: (created) => {
         router.push(`/studio?template=${created.id}`);
       },
@@ -40,18 +43,22 @@ export function DashboardView() {
             Selamat datang di Modifile
           </h2>
           <p className="max-w-2xl text-sm text-slate-500">
-            Unggah template surat Word (.docx) Anda. Modifile hanya mendeteksi dan mengganti teks bertanda{" "}
+            Kelola grup dan template surat Word (
+            <code className="font-mono text-xs text-slate-700">.docx</code>)
+            maupun Excel (
+            <code className="font-mono text-xs text-slate-700">.xlsx</code>).
+            Modifile mendeteksi dan mengganti variabel{" "}
             <code className="rounded bg-indigo-50 px-1 py-0.5 font-mono text-xs text-indigo-700">
               {"{{variabel}}"}
             </code>{" "}
-            tanpa mengubah font, kop surat, TTE, maupun tata letak dokumen asli.
+            secara langsung tanpa merusak format asli dokumen.
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          {firstTemplateId && (
+          {primaryTemplate && (
             <Button asChild variant="outline" size="lg">
-              <Link href={`/studio?template=${firstTemplateId}`}>
+              <Link href={`/studio?template=${primaryTemplate.id}`}>
                 <FilePenLine className="h-4 w-4 text-indigo-600" />
                 Buka Studio Surat
               </Link>
@@ -59,7 +66,7 @@ export function DashboardView() {
           )}
           <Button
             size="lg"
-            onClick={handleUploadAndOpen}
+            onClick={() => handleUploadAndOpen()}
             className="shadow-sm shadow-indigo-600/25"
           >
             <Plus className="h-4.5 w-4.5" />
@@ -71,7 +78,7 @@ export function DashboardView() {
       {/* 3 Compact Metric Cards */}
       <StatCards stats={stats} isLoading={isLoading} />
 
-      {/* Main Grid: Template Collection (left 2 cols) + Quick Guide (right 1 col) */}
+      {/* Main Grid: Grouped Template Collection + Quick Guide */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
         <div className="xl:col-span-8">
           <TemplateCollection
@@ -79,8 +86,8 @@ export function DashboardView() {
             isLoading={isLoading}
             onUploadClick={handleUploadAndOpen}
             onDelete={deleteTemplate}
-            onRestoreSample={async () => {
-              await restoreSampleTemplate();
+            onRestoreDefaultGroup={async () => {
+              await restoreDefaultGroup();
             }}
           />
         </div>

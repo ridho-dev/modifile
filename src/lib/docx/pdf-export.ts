@@ -1,17 +1,13 @@
 import { sanitizeFileName } from "@/lib/utils";
-import type { PaperDimensions } from "@/types/template";
+import type { PaperDimensions, TemplateFileType } from "@/types/template";
 import { saveBlobWithFileSaver } from "./save-file";
 
 export interface PdfExportResult {
   fileName: string;
-  engine: "word-native" | "libreoffice" | "browser-fallback";
+  engine: "word-native" | "excel-native" | "libreoffice" | "browser-fallback";
 }
 
-/**
- * Fallback client-side PDF export (only used when neither Microsoft Word nor LibreOffice
- * is available on the server host).
- */
-async function convertViaBrowserFallback(
+async function convertDocxViaBrowserFallback(
   filledDocxBuffer: ArrayBuffer,
   paperSize: PaperDimensions
 ): Promise<Blob> {
@@ -148,44 +144,73 @@ async function convertViaBrowserFallback(
 }
 
 /**
- * Converts a filled `.docx` ArrayBuffer into `.pdf` using the server's native
- * Microsoft Word / LibreOffice converter (preserving 100% of kop surat, fonts, and TTE),
- * falling back to client-side rendering only if no native converter is available.
+ * Converts a filled `.docx` or `.xlsx` ArrayBuffer into `.pdf` using the server's
+ * native Microsoft Word / Microsoft Excel / LibreOffice engine.
  */
 export async function downloadFilledPdf(params: {
-  filledDocxBuffer: ArrayBuffer;
+  filledBuffer: ArrayBuffer;
+  fileType: TemplateFileType;
   outputName: string;
   paperSize: PaperDimensions;
+  sheetIndices?: number[];
 }): Promise<PdfExportResult> {
-  const baseName = params.outputName.replace(/\.(docx|pdf)$/i, "");
+  const baseName = params.outputName.replace(/\.(docx|xlsx|pdf)$/i, "");
   const fileName = `${sanitizeFileName(baseName)}.pdf`;
 
+  const contentType =
+    params.fileType === "xlsx"
+      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
   let pdfBlob: Blob | null = null;
-  let engine: PdfExportResult["engine"] = "word-native";
+  let engine: PdfExportResult["engine"] =
+    params.fileType === "xlsx" ? "excel-native" : "word-native";
+  let serverErrorMessage: string | null = null;
+
+  const headers: Record<string, string> = {
+    "Content-Type": contentType,
+    "X-Modifile-File-Type": params.fileType,
+  };
+  if (params.fileType === "xlsx" && params.sheetIndices && params.sheetIndices.length > 0) {
+    headers["X-Modifile-Sheet-Indices"] = params.sheetIndices.join(",");
+  }
 
   try {
     const response = await fetch("/api/convert-pdf", {
       method: "POST",
-      headers: {
-        "Content-Type":
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      },
-      body: params.filledDocxBuffer.slice(0),
+      headers,
+      body: params.filledBuffer.slice(0),
     });
 
     if (response.ok) {
       pdfBlob = await response.blob();
       const headerEngine = response.headers.get("X-Modifile-Pdf-Engine");
-      engine =
-        headerEngine === "libreoffice" ? "libreoffice" : "word-native";
+      if (headerEngine === "libreoffice") {
+        engine = "libreoffice";
+      } else if (headerEngine === "excel-native") {
+        engine = "excel-native";
+      } else {
+        engine = "word-native";
+      }
+    } else {
+      const errBody = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      serverErrorMessage = errBody?.error ?? null;
     }
   } catch (err) {
-    console.warn("Native PDF API unavailable, falling back to browser:", err);
+    console.warn("Native PDF API unavailable:", err);
   }
 
   if (!pdfBlob) {
-    pdfBlob = await convertViaBrowserFallback(
-      params.filledDocxBuffer,
+    if (params.fileType === "xlsx") {
+      throw new Error(
+        serverErrorMessage ??
+          "Konversi Excel ke PDF membutuhkan Microsoft Excel atau LibreOffice di server lokal."
+      );
+    }
+    pdfBlob = await convertDocxViaBrowserFallback(
+      params.filledBuffer,
       params.paperSize
     );
     engine = "browser-fallback";

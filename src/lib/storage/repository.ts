@@ -25,11 +25,11 @@ export interface TemplateRepository {
   recordDocumentExport(params: {
     templateId: string;
     templateName: string;
-    format: "docx" | "pdf";
+    format: "docx" | "xlsx" | "pdf";
     fileName: string;
   }): Promise<void>;
   getDashboardStats(): Promise<DashboardStats>;
   listActivities(limit?: number): Promise<ActivityLog[]>;
-  hasSeededSample(): Promise<boolean>;
-  markSampleSeeded(): Promise<void>;
+  hasSeededFlag(flagName: string): Promise<boolean>;
+  markSeededFlag(flagName: string): Promise<void>;
 }

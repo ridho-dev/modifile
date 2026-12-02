@@ -1,5 +1,7 @@
 export type FieldInputType = "text" | "date" | "textarea";
 
+export type TemplateFileType = "docx" | "xlsx";
+
 export interface FieldDescriptor {
   key: string;
   label: string;
@@ -18,10 +20,16 @@ export interface TemplateRecord {
   id: string;
   name: string;
   originalFileName: string;
+  fileType: TemplateFileType;
   fileSize: number;
   fileData: ArrayBuffer;
   fields: string[];
   paperSize: PaperDimensions;
+  groupId?: string;
+  groupName?: string;
+  groupOrder?: number;
+  defaultKey?: string;
+  isPlaceholder?: boolean;
   createdAt: string;
   updatedAt: string;
   lastUsedAt?: string;
@@ -36,6 +44,7 @@ export type ActivityType =
   | "update"
   | "use"
   | "export_docx"
+  | "export_xlsx"
   | "export_pdf"
   | "delete";
 
@@ -57,18 +66,27 @@ export interface DashboardStats {
 export interface CreateTemplateInput {
   name: string;
   originalFileName: string;
+  fileType: TemplateFileType;
   fileSize: number;
   fileData: ArrayBuffer;
   fields: string[];
   paperSize: PaperDimensions;
+  groupId?: string;
+  groupName?: string;
+  groupOrder?: number;
+  defaultKey?: string;
+  isPlaceholder?: boolean;
   isSample?: boolean;
 }
 
 export interface UpdateTemplateInput {
   name: string;
   originalFileName?: string;
+  fileType?: TemplateFileType;
   fileSize?: number;
   fileData?: ArrayBuffer;
   fields?: string[];
   paperSize?: PaperDimensions;
+  groupId?: string;
+  groupName?: string;
 }

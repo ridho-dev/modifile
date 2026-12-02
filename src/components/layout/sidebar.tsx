@@ -62,7 +62,7 @@ export function Sidebar({
                 Modifile
               </span>
               <span className="truncate text-[11px] font-medium text-slate-500">
-                Studio Surat .docx
+                Studio Word &amp; Excel
               </span>
             </div>
           )}
@@ -228,6 +228,8 @@ export function Sidebar({
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
               Seluruh template{" "}
               <code className="font-mono text-[10px] text-slate-700">.docx</code>{" "}
+              &amp;{" "}
+              <code className="font-mono text-[10px] text-slate-700">.xlsx</code>{" "}
               tersimpan aman di browser via IndexedDB.
             </p>
           </div>

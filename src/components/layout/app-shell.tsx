@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             <span className="hidden items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 md:inline-flex">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Penggantian Murni .docx
+              Word &amp; Excel Otomatis
             </span>
           </div>
         </header>

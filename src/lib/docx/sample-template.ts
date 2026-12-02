@@ -376,3 +376,61 @@ export function generateSampleDocxArrayBuffer(): ArrayBuffer {
   new Uint8Array(buffer).set(uint8);
   return buffer;
 }
+
+const BAST_DOCUMENT_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="60"/></w:pPr>
+      <w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t>BERITA ACARA SERAH TERIMA (BAST)</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="200"/></w:pPr>
+      <w:r><w:rPr><w:b/><w:sz w:val="22"/></w:rPr><w:t>Nomor: {{nomor_bast}}</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:jc w:val="both"/><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr>
+      <w:r><w:t>Pada hari ini tanggal {{tanggal_bast}}, telah dilakukan serah terima pengelolaan User ID Administrator Data Warehouse (DWH) Terpusat untuk {{nama_instansi}} {{Kab_Kota}} antara:</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:after="60"/></w:pPr>
+      <w:r><w:rPr><w:b/></w:rPr><w:t>1. Pihak Pertama (Pejabat Terdahulu): </w:t></w:r>
+      <w:r><w:t>{{nama_pejabat_terdahulu}} ({{jabatan_pejabat_terdahulu}})</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:after="180"/></w:pPr>
+      <w:r><w:rPr><w:b/></w:rPr><w:t>2. Pihak Kedua (Pejabat Terbaru): </w:t></w:r>
+      <w:r><w:t>{{nama_pejabat_terbaru}} ({{jabatan_pejabat_terbaru}})</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:jc w:val="both"/><w:spacing w:after="240" w:line="276" w:lineRule="auto"/></w:pPr>
+      <w:r><w:t>Demikian Berita Acara Serah Terima ini dibuat untuk dipergunakan sebagaimana mestinya.</w:t></w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+/**
+ * Generates a valid starter BAST (.docx) template that can be replaced anytime
+ * via "Perbarui Template" once the final BAST Word document & variables are provided.
+ */
+export function generateStarterBastDocx(): ArrayBuffer {
+  const zip = new PizZip();
+  zip.file("[Content_Types].xml", CONTENT_TYPES_XML);
+  zip.file("_rels/.rels", RELS_XML);
+  zip.file("word/_rels/document.xml.rels", DOCUMENT_RELS_XML);
+  zip.file("word/styles.xml", STYLES_XML);
+  zip.file("word/document.xml", BAST_DOCUMENT_XML);
+
+  const uint8 = zip.generate({
+    type: "uint8array",
+    compression: "DEFLATE",
+  });
+
+  const buffer = new ArrayBuffer(uint8.byteLength);
+  new Uint8Array(buffer).set(uint8);
+  return buffer;
+}

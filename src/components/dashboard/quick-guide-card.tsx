@@ -85,12 +85,13 @@ export function QuickGuideCard() {
           </div>
           <div>
             <CardTitle className="text-[15px]">
-              Panduan Singkat Variabel Word
+              Panduan Singkat Variabel
             </CardTitle>
             <CardDescription className="text-xs">
               Cara menandai kolom otomatis pada dokumen{" "}
               <code className="font-mono text-[11px] text-slate-700">.docx</code>{" "}
-              Anda
+              &amp;{" "}
+              <code className="font-mono text-[11px] text-slate-700">.xlsx</code>
             </CardDescription>
           </div>
         </div>
@@ -98,7 +99,7 @@ export function QuickGuideCard() {
 
       <CardContent className="space-y-4">
         <p className="text-xs leading-relaxed text-slate-600">
-          Buka dokumen surat Anda di Microsoft Word, lalu ganti teks yang ingin diisi otomatis menggunakan kurung kurawal ganda{" "}
+          Buka dokumen Word atau sel Excel Anda, lalu tulis placeholder menggunakan kurung kurawal ganda{" "}
           <code className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700">
             {"{{nama_variabel}}"}
           </code>

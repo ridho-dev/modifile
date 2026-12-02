@@ -34,7 +34,7 @@ export function StatCards({ stats, isLoading }: StatCardsProps) {
                 {isLoading ? "—" : stats.totalTemplates}
               </p>
               <p className="mt-1.5 text-xs text-slate-500">
-                Dokumen Word (.docx) siap pakai
+                Dokumen Word (.docx) &amp; Excel (.xlsx)
               </p>
             </div>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100">
@@ -54,7 +54,7 @@ export function StatCards({ stats, isLoading }: StatCardsProps) {
                 {isLoading ? "—" : stats.totalGeneratedLetters}
               </p>
               <p className="mt-1.5 text-xs text-slate-500">
-                Total dokumen di-export (.docx &amp; .pdf)
+                Total dokumen di-export (.docx, .xlsx &amp; .pdf)
               </p>
             </div>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">

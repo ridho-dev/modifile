@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  FileSpreadsheet,
   FileText,
   Loader2,
   Sparkles,
@@ -23,21 +24,42 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useTemplates } from "@/context/templates-context";
-import { parseDocxTemplate, type ParsedDocxTemplate } from "@/lib/docx/parser";
-import { cn, formatFileSize, stripDocxExtension } from "@/lib/utils";
+import { DEFAULT_GROUP_PERGANTIAN_USER } from "@/lib/storage";
+import {
+  detectTemplateFileType,
+  parseTemplateFile,
+  type ParsedTemplateFile,
+} from "@/lib/templates/file-processor";
+import { cn, formatFileSize } from "@/lib/utils";
+
+function stripOfficeExtension(fileName: string): string {
+  return fileName.replace(/\.(docx|xlsx)$/i, "");
+}
 
 export function UploadTemplateModal() {
-  const { isUploadModalOpen, closeUploadModal, uploadTemplate } =
-    useTemplates();
+  const {
+    isUploadModalOpen,
+    uploadDefaultGroupId,
+    closeUploadModal,
+    uploadTemplate,
+  } = useTemplates();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [templateName, setTemplateName] = useState("");
+  const [groupId, setGroupId] = useState<string>("none");
   const [parsedPreview, setParsedPreview] =
-    useState<ParsedDocxTemplate | null>(null);
+    useState<ParsedTemplateFile | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
@@ -46,6 +68,7 @@ export function UploadTemplateModal() {
   const resetState = () => {
     setSelectedFile(null);
     setTemplateName("");
+    setGroupId("none");
     setParsedPreview(null);
     setErrorMessage(null);
     setIsDragging(false);
@@ -59,28 +82,30 @@ export function UploadTemplateModal() {
   useEffect(() => {
     if (!isUploadModalOpen) {
       resetState();
+    } else {
+      setGroupId(uploadDefaultGroupId || "none");
     }
-  }, [isUploadModalOpen]);
+  }, [isUploadModalOpen, uploadDefaultGroupId]);
 
   const handleFileSelection = async (file: File | null | undefined) => {
     if (!file) return;
     setErrorMessage(null);
 
-    const isDocx = file.name.toLowerCase().endsWith(".docx");
-    if (!isDocx) {
+    const detectedType = detectTemplateFileType(file.name);
+    if (!detectedType) {
       const msg =
-        "Format file tidak didukung. Harap pilih file Microsoft Word berformat .docx.";
+        "Format file tidak didukung. Harap pilih file Microsoft Word (.docx) atau Excel (.xlsx).";
       setErrorMessage(msg);
       setSelectedFile(null);
       setParsedPreview(null);
-      toast.error("Format file bukan .docx", { description: msg });
+      toast.error("Format file tidak didukung", { description: msg });
       return;
     }
 
     setIsScanning(true);
     try {
       const buffer = await file.arrayBuffer();
-      const parsed = parseDocxTemplate(buffer);
+      const parsed = parseTemplateFile(file.name, buffer);
       setSelectedFile(file);
       setParsedPreview(parsed);
       setTimeout(() => {
@@ -90,11 +115,11 @@ export function UploadTemplateModal() {
       const msg =
         err instanceof Error
           ? err.message
-          : "File .docx rusak atau tidak dapat dipindai.";
+          : "File template rusak atau tidak dapat dipindai.";
       setErrorMessage(msg);
       setSelectedFile(null);
       setParsedPreview(null);
-      toast.error("Gagal memindai file Word", { description: msg });
+      toast.error("Gagal memindai file template", { description: msg });
     } finally {
       setIsScanning(false);
     }
@@ -113,7 +138,9 @@ export function UploadTemplateModal() {
     setErrorMessage(null);
 
     if (!selectedFile) {
-      setErrorMessage("Pilih file template Word (.docx) terlebih dahulu.");
+      setErrorMessage(
+        "Pilih file template Word (.docx) atau Excel (.xlsx) terlebih dahulu."
+      );
       return;
     }
 
@@ -128,6 +155,7 @@ export function UploadTemplateModal() {
       await uploadTemplate({
         name: templateName.trim(),
         file: selectedFile,
+        groupId: groupId === "none" ? undefined : groupId,
       });
       resetState();
     } catch (err) {
@@ -141,8 +169,10 @@ export function UploadTemplateModal() {
   };
 
   const suggestedName = selectedFile
-    ? stripDocxExtension(selectedFile.name).replace(/[_-]+/g, " ").trim()
+    ? stripOfficeExtension(selectedFile.name).replace(/[_-]+/g, " ").trim()
     : "";
+
+  const isExcel = parsedPreview?.fileType === "xlsx";
 
   return (
     <Dialog
@@ -157,11 +187,18 @@ export function UploadTemplateModal() {
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
               <UploadCloud className="h-4.5 w-4.5" />
             </span>
-            Upload Template Word (.docx)
+            Upload Template Baru (.docx / .xlsx)
           </DialogTitle>
           <DialogDescription>
-            Unggah file dokumen <code className="font-mono text-xs text-slate-700">.docx</code> yang
-            memiliki placeholder <code className="font-mono text-xs text-indigo-600">{"{{variabel}}"}</code>, lalu beri nama template agar mudah digunakan kembali.
+            Unggah file Word (
+            <code className="font-mono text-xs text-slate-700">.docx</code>)
+            atau Excel (
+            <code className="font-mono text-xs text-slate-700">.xlsx</code>)
+            yang memiliki placeholder{" "}
+            <code className="font-mono text-xs text-indigo-600">
+              {"{{variabel}}"}
+            </code>
+            .
           </DialogDescription>
         </DialogHeader>
 
@@ -169,14 +206,15 @@ export function UploadTemplateModal() {
           {/* Dropzone / File Picker */}
           <div className="space-y-2">
             <Label htmlFor="docx-file-upload">
-              File Template (.docx) <span className="text-red-500">*</span>
+              File Template (.docx / .xlsx){" "}
+              <span className="text-red-500">*</span>
             </Label>
 
             <input
               ref={fileInputRef}
               id="docx-file-upload"
               type="file"
-              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".docx,.xlsx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="sr-only"
               onChange={(e) => {
                 void handleFileSelection(e.target.files?.[0]);
@@ -201,7 +239,7 @@ export function UploadTemplateModal() {
                   }
                 }}
                 className={cn(
-                  "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition-all cursor-pointer",
+                  "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-7 text-center transition-all cursor-pointer",
                   isDragging
                     ? "border-indigo-500 bg-indigo-50/70"
                     : "border-slate-200 bg-slate-50/70 hover:border-indigo-300 hover:bg-indigo-50/30"
@@ -223,9 +261,13 @@ export function UploadTemplateModal() {
                       Klik untuk memilih file atau tarik ke sini
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Hanya mendukung dokumen Microsoft Word (
+                      Mendukung Microsoft Word (
                       <code className="font-mono text-[11px] text-slate-700">
                         .docx
+                      </code>
+                      ) dan Excel (
+                      <code className="font-mono text-[11px] text-slate-700">
+                        .xlsx
                       </code>
                       )
                     </p>
@@ -233,11 +275,29 @@ export function UploadTemplateModal() {
                 )}
               </div>
             ) : (
-              <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5">
+              <div
+                className={cn(
+                  "rounded-xl border p-3.5",
+                  isExcel
+                    ? "border-emerald-200/80 bg-emerald-50/40"
+                    : "border-indigo-200/80 bg-indigo-50/40"
+                )}
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-indigo-600 shadow-2xs ring-1 ring-indigo-100">
-                      <FileText className="h-5 w-5" />
+                    <div
+                      className={cn(
+                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white shadow-2xs ring-1",
+                        isExcel
+                          ? "text-emerald-600 ring-emerald-100"
+                          : "text-indigo-600 ring-indigo-100"
+                      )}
+                    >
+                      {isExcel ? (
+                        <FileSpreadsheet className="h-5 w-5" />
+                      ) : (
+                        <FileText className="h-5 w-5" />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-slate-900">
@@ -249,9 +309,8 @@ export function UploadTemplateModal() {
                           <>
                             <span>•</span>
                             <span>
-                              Kertas {parsedPreview.paperSize.label} (
-                              {Math.round(parsedPreview.paperSize.widthMm)}×
-                              {Math.round(parsedPreview.paperSize.heightMm)} mm)
+                              {isExcel ? "Excel (.xlsx)" : "Word (.docx)"} ·{" "}
+                              {parsedPreview.paperSize.label}
                             </span>
                           </>
                         )}
@@ -277,8 +336,8 @@ export function UploadTemplateModal() {
 
                 {/* Detected Fields Preview */}
                 {parsedPreview && (
-                  <div className="mt-3 border-t border-indigo-100 pt-2.5">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-indigo-800">
+                  <div className="mt-3 border-t border-slate-200/70 pt-2.5">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-800">
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                       <span>
                         {parsedPreview.fields.length > 0
@@ -325,7 +384,7 @@ export function UploadTemplateModal() {
             <Input
               ref={nameInputRef}
               id="template-name-input"
-              placeholder="Contoh: Surat Undangan Rapat, Surat Tugas, Surat Keterangan Kerja..."
+              placeholder="Contoh: Dokumen Pergantian User, Form User, BAST..."
               value={templateName}
               onChange={(e) => {
                 setTemplateName(e.target.value);
@@ -334,9 +393,25 @@ export function UploadTemplateModal() {
               required
               maxLength={120}
             />
-            <p className="text-[11px] text-slate-500">
-              Wajib diisi. Nama ini akan tampil di koleksi Dashboard dan dropdown Studio Surat.
-            </p>
+          </div>
+
+          {/* Optional Group Selector */}
+          <div className="space-y-2">
+            <Label htmlFor="template-group-select">
+              Grup Template{" "}
+              <span className="font-normal text-slate-400">(opsional)</span>
+            </Label>
+            <Select value={groupId} onValueChange={setGroupId}>
+              <SelectTrigger id="template-group-select">
+                <SelectValue placeholder="Pilih grup template..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Tanpa Grup (Mandiri)</SelectItem>
+                <SelectItem value={DEFAULT_GROUP_PERGANTIAN_USER.id}>
+                  {DEFAULT_GROUP_PERGANTIAN_USER.name}
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Error Banner */}
@@ -358,7 +433,9 @@ export function UploadTemplateModal() {
             </Button>
             <Button
               type="submit"
-              disabled={!selectedFile || !templateName.trim() || isSaving || isScanning}
+              disabled={
+                !selectedFile || !templateName.trim() || isSaving || isScanning
+              }
             >
               {isSaving ? (
                 <>

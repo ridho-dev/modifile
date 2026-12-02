@@ -138,6 +138,14 @@ function getFutureIso(daysAhead: number): string {
 }
 
 /**
+ * Returns true when a template variable key is written in ALL CAPS
+ * (e.g. `NAMA_INSTANSI`, `KAB_KOTA`), indicating uppercase styling in the template.
+ */
+export function isAllCapsVariableKey(key: string): boolean {
+  return /[A-Z]/.test(key) && !/[a-z]/.test(key);
+}
+
+/**
  * Generates realistic Indonesian formal-letter dummy data for rapid preview testing.
  */
 export function generateDummyData(
@@ -157,56 +165,72 @@ export function generateDummyData(
       continue;
     }
 
-    if (key.includes("nomor") || key.includes("no_surat")) {
-      result[field.key] = "042/MTN-OPS/XII/2026";
+    let value: string;
+    if (key.includes("kab_kota") || key.includes("kabupaten")) {
+      value = "Kabupaten Bandung";
+    } else if (key.includes("nomor_bast")) {
+      value = "470/018/BAST-DWH/XII/2026";
+    } else if (key.includes("nomor") || key.includes("no_surat")) {
+      value = "400.8.2.3/042/DISDUKCAPIL/2026";
     } else if (key.includes("lampiran")) {
-      result[field.key] = "1 (Satu) Berkas";
+      value = "1 (Satu) Berkas";
     } else if (key.includes("perihal") || key.includes("hal") || key.includes("subjek")) {
-      result[field.key] = "Undangan Rapat Koordinasi Strategis Q1 2027";
+      value = "Permohonan Penggantian User ID Administrator DWH Terpusat";
     } else if (key.includes("kota") || key.includes("tempat_surat")) {
-      result[field.key] = "Jakarta";
+      value = "Jakarta";
     } else if (key.includes("alamat")) {
-      result[field.key] =
-        "Gedung Graha Niaga Lt. 8, Jl. Jenderal Sudirman Kav. 58, Kebayoran Baru, Jakarta Selatan 12190";
+      value = "Jl Raya Soreang Km 17 Kabupaten Bandung Jawa Barat 40911";
+    } else if (key.includes("jabatan_pejabat_terdahulu")) {
+      value = "Kepala Bidang Pengelolaan Informasi Administrasi Kependudukan";
+    } else if (key.includes("jabatan_pejabat_terbaru")) {
+      value = "Kepala Dinas Kependudukan dan Pencatatan Sipil";
+    } else if (key.includes("nama_pejabat_terdahulu")) {
+      value = "Ahmad Supriatna";
+    } else if (key.includes("nama_pejabat_terbaru")) {
+      value = "Budi Santoso";
     } else if (key.includes("jabatan_penerima")) {
-      result[field.key] = "Kepala Divisi Pengembangan Bisnis";
+      value = "Kepala Divisi Pengembangan Bisnis";
     } else if (key.includes("jabatan_pengirim")) {
-      result[field.key] = "Direktur Operasional & Administrasi";
+      value = "Direktur Operasional & Administrasi";
     } else if (key.includes("jabatan")) {
-      result[field.key] = "Manajer Operasional";
+      value = "Kepala Bidang PIAK";
     } else if (key.includes("nip")) {
-      result[field.key] = "19880412 201503 2 004";
+      value = "198804122015031004";
     } else if (key.includes("nik")) {
-      result[field.key] = "3174011204880005";
+      value = "3204011204880005";
     } else if (key.includes("waktu") || key.includes("jam") || key.includes("pukul")) {
-      result[field.key] = "09.30 WIB – 12.00 WIB";
+      value = "09.30 WIB – 12.00 WIB";
     } else if (key.includes("tempat") || key.includes("lokasi") || key.includes("ruang")) {
-      result[field.key] = "Ruang Rapat Nusantara Lt. 12, Menara Sudirman";
+      value = "Ruang Rapat Nusantara Lt. 12";
     } else if (key.includes("agenda")) {
-      result[field.key] =
+      value =
         "Evaluasi pencapaian target operasional tahun berjalan dan penyelarasan rencana kerja strategis kuartal pertama.";
     } else if (key.includes("keterangan") || key.includes("catatan")) {
-      result[field.key] =
+      value =
         "Mohon kesediaan Bapak/Ibu untuk membawa laporan ringkasan kinerja divisi dan melakukan konfirmasi kehadiran paling lambat H-1 sebelum acara.";
     } else if (key.includes("nama_penerima") || key.includes("penerima") || key.includes("kepada")) {
-      result[field.key] = "Bapak Ir. Budi Santoso, M.T.";
+      value = "Budi Santoso";
     } else if (key.includes("nama_pengirim") || key.includes("pengirim") || key.includes("penandatangan")) {
-      result[field.key] = "Rina Kusumawardhani, S.E., M.M.";
+      value = "Rina Kusumawardhani";
     } else if (key.includes("instansi") || key.includes("perusahaan") || key.includes("organisasi")) {
-      result[field.key] = "PT Modifile Teknologi Nusantara";
+      value = "Dinas Kependudukan dan Pencatatan Sipil";
     } else if (key.includes("email")) {
-      result[field.key] = "sekretariat@modifile.id";
+      value = "admin.dwh@dukcapil.go.id";
     } else if (key.includes("telepon") || key.includes("telp") || key.includes("hp") || key.includes("wa")) {
-      result[field.key] = "0812-8890-4510";
+      value = "081288904510";
     } else if (key.includes("nominal") || key.includes("biaya") || key.includes("gaji") || key.includes("harga")) {
-      result[field.key] = "Rp 12.500.000,-";
+      value = "Rp 12.500.000,-";
     } else if (key.includes("nama")) {
-      result[field.key] = "Andi Pratama Wijaya";
+      value = "Andi Pratama Wijaya";
     } else if (field.type === "textarea") {
-      result[field.key] = `Informasi detail mengenai ${field.label.toLowerCase()} sesuai kebutuhan dokumen resmi.`;
+      value = `Informasi detail mengenai ${field.label.toLowerCase()} sesuai kebutuhan dokumen resmi.`;
     } else {
-      result[field.key] = `Contoh ${field.label}`;
+      value = `Contoh ${field.label}`;
     }
+
+    result[field.key] = isAllCapsVariableKey(field.key)
+      ? value.toUpperCase()
+      : value;
   }
 
   return result;

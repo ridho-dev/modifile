@@ -10,12 +10,13 @@ import React, {
   useState,
 } from "react";
 import { toast } from "sonner";
-import { parseDocxTemplate } from "@/lib/docx/parser";
 import {
-  createSampleTemplateRecord,
-  ensureSampleTemplateSeeded,
+  DEFAULT_GROUP_PERGANTIAN_USER,
+  ensureDefaultTemplatesSeeded,
+  seedMissingPergantianUserDocs,
   templateRepository,
 } from "@/lib/storage";
+import { parseTemplateFile } from "@/lib/templates/file-processor";
 import type {
   ActivityLog,
   DashboardStats,
@@ -24,6 +25,7 @@ import type {
 } from "@/types/template";
 
 interface UploadModalOptions {
+  defaultGroupId?: string;
   onSuccess?: (template: TemplateRecord) => void;
 }
 
@@ -33,6 +35,7 @@ interface TemplatesContextValue {
   activities: ActivityLog[];
   isLoading: boolean;
   isUploadModalOpen: boolean;
+  uploadDefaultGroupId: string;
   openUploadModal: (options?: UploadModalOptions) => void;
   closeUploadModal: () => void;
   refreshAll: () => Promise<void>;
@@ -40,6 +43,7 @@ interface TemplatesContextValue {
   uploadTemplate: (params: {
     name: string;
     file: File;
+    groupId?: string;
   }) => Promise<TemplateRecord>;
   updateTemplate: (params: {
     id: string;
@@ -50,10 +54,10 @@ interface TemplatesContextValue {
   recordExport: (params: {
     templateId: string;
     templateName: string;
-    format: "docx" | "pdf";
+    format: "docx" | "xlsx" | "pdf";
     fileName: string;
   }) => Promise<void>;
-  restoreSampleTemplate: () => Promise<TemplateRecord>;
+  restoreDefaultGroup: () => Promise<TemplateRecord[]>;
 }
 
 const TemplatesContext = createContext<TemplatesContextValue | null>(null);
@@ -70,6 +74,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
   const [activities, setActivities] = useState<ActivityLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [uploadDefaultGroupId, setUploadDefaultGroupId] = useState<string>("");
 
   const uploadSuccessCallbackRef = useRef<
     ((template: TemplateRecord) => void) | null
@@ -92,7 +97,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
     async function init() {
       try {
         setIsLoading(true);
-        await ensureSampleTemplateSeeded();
+        await ensureDefaultTemplatesSeeded();
         if (!active) return;
         await refreshAll();
       } catch (err) {
@@ -113,11 +118,13 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
 
   const openUploadModal = useCallback((options?: UploadModalOptions) => {
     uploadSuccessCallbackRef.current = options?.onSuccess ?? null;
+    setUploadDefaultGroupId(options?.defaultGroupId ?? "");
     setIsUploadModalOpen(true);
   }, []);
 
   const closeUploadModal = useCallback(() => {
     setIsUploadModalOpen(false);
+    setUploadDefaultGroupId("");
     uploadSuccessCallbackRef.current = null;
   }, []);
 
@@ -126,29 +133,39 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const uploadTemplate = useCallback(
-    async ({ name, file }: { name: string; file: File }) => {
+    async ({
+      name,
+      file,
+      groupId,
+    }: {
+      name: string;
+      file: File;
+      groupId?: string;
+    }) => {
       const trimmedName = name.trim();
       if (!trimmedName) {
         throw new Error("Nama template wajib diisi sebelum disimpan.");
       }
 
-      const isDocxName = file.name.toLowerCase().endsWith(".docx");
-      if (!isDocxName) {
-        throw new Error(
-          "Format file tidak didukung. Harap unggah file Microsoft Word (.docx)."
-        );
-      }
-
       const arrayBuffer = await file.arrayBuffer();
-      const parsed = parseDocxTemplate(arrayBuffer);
+      const parsed = parseTemplateFile(file.name, arrayBuffer);
+
+      const resolvedGroupId = groupId?.trim() || undefined;
+      const resolvedGroupName =
+        resolvedGroupId === DEFAULT_GROUP_PERGANTIAN_USER.id
+          ? DEFAULT_GROUP_PERGANTIAN_USER.name
+          : undefined;
 
       const created = await templateRepository.createTemplate({
         name: trimmedName,
         originalFileName: file.name,
+        fileType: parsed.fileType,
         fileSize: file.size,
         fileData: arrayBuffer,
         fields: parsed.fields,
         paperSize: parsed.paperSize,
+        groupId: resolvedGroupId,
+        groupName: resolvedGroupName,
         isSample: false,
       });
 
@@ -157,6 +174,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
       const callback = uploadSuccessCallbackRef.current;
       uploadSuccessCallbackRef.current = null;
       setIsUploadModalOpen(false);
+      setUploadDefaultGroupId("");
 
       toast.success(`Template "${created.name}" berhasil disimpan`, {
         description:
@@ -192,19 +210,13 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
       let updated: TemplateRecord;
 
       if (file) {
-        const isDocxName = file.name.toLowerCase().endsWith(".docx");
-        if (!isDocxName) {
-          throw new Error(
-            "Format file tidak didukung. Harap unggah file Microsoft Word (.docx)."
-          );
-        }
-
         const arrayBuffer = await file.arrayBuffer();
-        const parsed = parseDocxTemplate(arrayBuffer);
+        const parsed = parseTemplateFile(file.name, arrayBuffer);
 
         updated = await templateRepository.updateTemplate(id, {
           name: trimmedName,
           originalFileName: file.name,
+          fileType: parsed.fileType,
           fileSize: file.size,
           fileData: arrayBuffer,
           fields: parsed.fields,
@@ -220,7 +232,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
 
       toast.success(`Template "${updated.name}" berhasil diperbarui`, {
         description: file
-          ? `File baru disimpan dengan ${updated.fields.length} variabel terdeteksi.`
+          ? `File ${updated.fileType.toUpperCase()} baru disimpan dengan ${updated.fields.length} variabel terdeteksi.`
           : "Perubahan nama template telah disimpan.",
       });
 
@@ -244,7 +256,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
     async (params: {
       templateId: string;
       templateName: string;
-      format: "docx" | "pdf";
+      format: "docx" | "xlsx" | "pdf";
       fileName: string;
     }) => {
       await templateRepository.recordDocumentExport(params);
@@ -253,13 +265,22 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
     [refreshAll]
   );
 
-  const restoreSampleTemplate = useCallback(async () => {
-    const record = await createSampleTemplateRecord();
+  const restoreDefaultGroup = useCallback(async () => {
+    const created = await seedMissingPergantianUserDocs();
     await refreshAll();
-    toast.success(`Template contoh "${record.name}" berhasil ditambahkan`, {
-      description: `${record.fields.length} variabel siap diuji di Studio Surat.`,
-    });
-    return record;
+    if (created.length > 0) {
+      toast.success(
+        `Grup "${DEFAULT_GROUP_PERGANTIAN_USER.name}" berhasil dipulihkan`,
+        {
+          description: `${created.length} dokumen default telah ditambahkan kembali.`,
+        }
+      );
+    } else {
+      toast.info(
+        `Seluruh dokumen default grup "${DEFAULT_GROUP_PERGANTIAN_USER.name}" sudah tersedia.`
+      );
+    }
+    return created;
   }, [refreshAll]);
 
   const value = useMemo<TemplatesContextValue>(
@@ -269,6 +290,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
       activities,
       isLoading,
       isUploadModalOpen,
+      uploadDefaultGroupId,
       openUploadModal,
       closeUploadModal,
       refreshAll,
@@ -277,7 +299,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
       updateTemplate,
       deleteTemplate,
       recordExport,
-      restoreSampleTemplate,
+      restoreDefaultGroup,
     }),
     [
       templates,
@@ -285,6 +307,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
       activities,
       isLoading,
       isUploadModalOpen,
+      uploadDefaultGroupId,
       openUploadModal,
       closeUploadModal,
       refreshAll,
@@ -293,7 +316,7 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
       updateTemplate,
       deleteTemplate,
       recordExport,
-      restoreSampleTemplate,
+      restoreDefaultGroup,
     ]
   );
 

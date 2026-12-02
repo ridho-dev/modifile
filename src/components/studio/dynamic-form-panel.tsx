@@ -7,7 +7,10 @@ import {
   Calendar,
   CheckCircle2,
   FileDown,
+  FileSpreadsheet,
   FileText,
+  FolderKanban,
+  Info,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -21,10 +24,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, formatFileSize, formatIndonesianDate } from "@/lib/utils";
-import type { FieldDescriptor, TemplateRecord } from "@/types/template";
+import type {
+  FieldDescriptor,
+  TemplateRecord,
+  TemplateSummary,
+} from "@/types/template";
 
 interface DynamicFormPanelProps {
   template: TemplateRecord;
+  groupSiblings: TemplateSummary[];
+  onSelectTemplate: (templateId: string) => void;
   fields: FieldDescriptor[];
   values: Record<string, string>;
   outputFileName: string;
@@ -33,14 +42,16 @@ interface DynamicFormPanelProps {
   onFillDummy: () => void;
   onResetForm: () => void;
   onOpenUpdateModal: () => void;
-  onExportDocx: () => void;
+  onExportSource: () => void;
   onExportPdf: () => void;
-  isExportingDocx: boolean;
+  isExportingSource: boolean;
   isExportingPdf: boolean;
 }
 
 export function DynamicFormPanel({
   template,
+  groupSiblings,
+  onSelectTemplate,
   fields,
   values,
   outputFileName,
@@ -49,22 +60,23 @@ export function DynamicFormPanel({
   onFillDummy,
   onResetForm,
   onOpenUpdateModal,
-  onExportDocx,
+  onExportSource,
   onExportPdf,
-  isExportingDocx,
+  isExportingSource,
   isExportingPdf,
 }: DynamicFormPanelProps) {
   const [manualDateKeys, setManualDateKeys] = useState<Record<string, boolean>>(
     {}
   );
 
+  const isExcel = template.fileType === "xlsx";
   const filledCount = fields.filter(
     (f) => (values[f.key] ?? "").trim().length > 0
   ).length;
   const progressPercent =
     fields.length > 0 ? Math.round((filledCount / fields.length) * 100) : 0;
 
-  const isBusy = isExportingDocx || isExportingPdf;
+  const isBusy = isExportingSource || isExportingPdf;
 
   const toggleDateMode = (key: string) => {
     setManualDateKeys((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -72,46 +84,164 @@ export function DynamicFormPanel({
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-5 px-4 py-6 sm:px-6">
-      {/* Active Template Info Card + Perbarui Template Action */}
-      <Card className="border-slate-200/90 bg-white">
-        <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100">
-              <FileText className="h-5 w-5" />
+      {/* Group Document Switcher (shown when active template belongs to a group) */}
+      {template.groupName && groupSiblings.length > 1 && (
+        <div className="rounded-2xl border border-indigo-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-600 text-white">
+                <FolderKanban className="h-3.5 w-3.5" />
+              </span>
+              <span className="text-xs font-semibold text-slate-900">
+                Grup: {template.groupName}
+              </span>
+              <Badge variant="default" className="text-[10px]">
+                {groupSiblings.length} Dokumen
+              </Badge>
             </div>
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-base font-bold tracking-tight text-slate-900">
-                  {template.name}
-                </h2>
-                <Badge variant="outline" className="text-[11px] text-slate-600">
-                  {template.paperSize?.label ?? "A4"}
-                </Badge>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span className="truncate font-mono">
-                  {template.originalFileName}
-                </span>
-                <span className="text-slate-300">•</span>
-                <span>{formatFileSize(template.fileSize)}</span>
-                <span className="text-slate-300">•</span>
-                <span className="font-medium text-indigo-700">
-                  {fields.length} variabel terdeteksi
-                </span>
-              </div>
-            </div>
+            <span className="text-[11px] text-slate-500">
+              Variabel bernama sama otomatis tersinkron antar-dokumen
+            </span>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onOpenUpdateModal}
-            className="shrink-0"
-          >
-            <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
-            <span>Perbarui Template</span>
-          </Button>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {groupSiblings.map((doc, idx) => {
+              const isCurrent = doc.id === template.id;
+              const docIsExcel = doc.fileType === "xlsx";
+              return (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => onSelectTemplate(doc.id)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer",
+                    isCurrent
+                      ? docIsExcel
+                        ? "border-emerald-300 bg-emerald-50/70 shadow-2xs ring-1 ring-emerald-200"
+                        : "border-indigo-300 bg-indigo-50/70 shadow-2xs ring-1 ring-indigo-200"
+                      : "border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-white"
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+                      docIsExcel
+                        ? isCurrent
+                          ? "bg-emerald-600 text-white"
+                          : "bg-emerald-50 text-emerald-600"
+                        : isCurrent
+                          ? "bg-indigo-600 text-white"
+                          : "bg-indigo-50 text-indigo-600"
+                    )}
+                  >
+                    {docIsExcel ? (
+                      <FileSpreadsheet className="h-4 w-4" />
+                    ) : (
+                      <FileText className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold text-slate-900">
+                        {idx + 1}. {doc.name}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-500">
+                      <span>{docIsExcel ? "Excel (.xlsx)" : "Word (.docx)"}</span>
+                      <span>•</span>
+                      <span>{doc.fields.length} variabel</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Active Template Info Card + Perbarui Template Action */}
+      <Card className="overflow-hidden border-slate-200/90 bg-white">
+        <CardContent className="p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3.5">
+              <div
+                className={cn(
+                  "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1",
+                  isExcel
+                    ? "bg-emerald-50 text-emerald-600 ring-emerald-100"
+                    : "bg-indigo-50 text-indigo-600 ring-indigo-100"
+                )}
+              >
+                {isExcel ? (
+                  <FileSpreadsheet className="h-5 w-5" />
+                ) : (
+                  <FileText className="h-5 w-5" />
+                )}
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="truncate text-base font-bold tracking-tight text-slate-900">
+                    {template.name}
+                  </h2>
+                  <Badge
+                    variant={isExcel ? "success" : "default"}
+                    className="text-[11px]"
+                  >
+                    {isExcel ? "Excel (.xlsx)" : "Word (.docx)"}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className="text-[11px] text-slate-600"
+                  >
+                    {template.paperSize?.label ?? "A4"}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span className="truncate font-mono">
+                    {template.originalFileName}
+                  </span>
+                  <span className="text-slate-300">•</span>
+                  <span>{formatFileSize(template.fileSize)}</span>
+                  <span className="text-slate-300">•</span>
+                  <span className="font-medium text-indigo-700">
+                    {fields.length} variabel terdeteksi
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenUpdateModal}
+              className="shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
+              <span>Perbarui Template</span>
+            </Button>
+          </div>
+
+          {template.isPlaceholder && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Dokumen ini masih menggunakan template awal. Klik{" "}
+                <button
+                  type="button"
+                  onClick={onOpenUpdateModal}
+                  className="font-semibold underline underline-offset-2 hover:text-amber-950 cursor-pointer"
+                >
+                  Perbarui Template
+                </button>{" "}
+                untuk mengunggah file{" "}
+                <code className="font-mono font-medium">
+                  {isExcel ? ".xlsx" : ".docx"}
+                </code>{" "}
+                asli Anda.
+              </span>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -136,11 +266,23 @@ export function DynamicFormPanel({
                 </Badge>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                Hanya teks bertanda{" "}
-                <code className="rounded bg-indigo-50 px-1 py-0.5 font-mono text-[11px] text-indigo-700">
-                  {"{{variabel}}"}
-                </code>{" "}
-                yang diganti di dalam file Word asli.
+                {isExcel ? (
+                  <>
+                    Hanya isi sel bertanda{" "}
+                    <code className="rounded bg-emerald-50 px-1 py-0.5 font-mono text-[11px] text-emerald-700">
+                      {"{{variabel}}"}
+                    </code>{" "}
+                    yang diganti di dalam file Excel asli.
+                  </>
+                ) : (
+                  <>
+                    Hanya teks bertanda{" "}
+                    <code className="rounded bg-indigo-50 px-1 py-0.5 font-mono text-[11px] text-indigo-700">
+                      {"{{variabel}}"}
+                    </code>{" "}
+                    yang diganti di dalam file Word asli.
+                  </>
+                )}
               </p>
             </div>
 
@@ -197,9 +339,9 @@ export function DynamicFormPanel({
                 </code>{" "}
                 atau{" "}
                 <code className="rounded bg-indigo-50 px-1 py-0.5 font-mono text-indigo-700">
-                  {"{{nama_penerima}}"}
+                  {"{{nama_instansi}}"}
                 </code>{" "}
-                di dokumen Microsoft Word Anda lalu klik{" "}
+                di dokumen Anda lalu klik{" "}
                 <span className="font-semibold text-slate-700">
                   Perbarui Template
                 </span>
@@ -275,7 +417,7 @@ export function DynamicFormPanel({
                             {isFilled &&
                             /^\d{4}-\d{2}-\d{2}$/.test(currentValue) ? (
                               <>
-                                Hasil di surat:{" "}
+                                Hasil di dokumen:{" "}
                                 <span className="font-semibold">
                                   {formatIndonesianDate(currentValue)}
                                 </span>
@@ -348,19 +490,30 @@ export function DynamicFormPanel({
               type="button"
               variant="outline"
               size="lg"
-              onClick={onExportDocx}
+              onClick={onExportSource}
               disabled={isBusy}
-              className="flex-1 border-indigo-200/90 bg-white text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800 sm:flex-initial"
+              className={cn(
+                "flex-1 bg-white sm:flex-initial",
+                isExcel
+                  ? "border-emerald-200/90 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+                  : "border-indigo-200/90 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800"
+              )}
             >
-              {isExportingDocx ? (
+              {isExportingSource ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Memproses Word...</span>
+                  <span>
+                    {isExcel ? "Memproses Excel..." : "Memproses Word..."}
+                  </span>
                 </>
               ) : (
                 <>
                   <FileDown className="h-4 w-4" />
-                  <span>Download Word (.docx)</span>
+                  <span>
+                    {isExcel
+                      ? "Download Excel (.xlsx)"
+                      : "Download Word (.docx)"}
+                  </span>
                 </>
               )}
             </Button>

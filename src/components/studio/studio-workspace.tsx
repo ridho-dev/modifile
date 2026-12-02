@@ -11,8 +11,17 @@ import {
   downloadFilledDocx,
   renderFilledDocxBuffer,
 } from "@/lib/docx/generator";
-import { buildFieldDescriptors, generateDummyData } from "@/lib/docx/parser";
+import {
+  buildFieldDescriptors,
+  generateDummyData,
+  isAllCapsVariableKey,
+} from "@/lib/docx/parser";
 import { downloadFilledPdf } from "@/lib/docx/pdf-export";
+import {
+  downloadFilledXlsx,
+  renderFilledXlsxBuffer,
+} from "@/lib/xlsx/generator";
+import { getTaggedWorksheetIndices } from "@/lib/xlsx/parser";
 import type { TemplateRecord } from "@/types/template";
 import { DynamicFormPanel } from "./dynamic-form-panel";
 import { StudioHeader } from "./studio-header";
@@ -28,7 +37,7 @@ export function StudioWorkspace() {
     getTemplateById,
     openUploadModal,
     recordExport,
-    restoreSampleTemplate,
+    restoreDefaultGroup,
   } = useTemplates();
 
   const [selectedId, setSelectedId] = useState<string | null>(urlTemplateId);
@@ -37,19 +46,20 @@ export function StudioWorkspace() {
   );
   const [isLoadingRecord, setIsLoadingRecord] = useState(false);
 
-  // Preserve per-template draft form values & output filenames within the active session
-  const [draftsByTemplate, setDraftsByTemplate] = useState<
+  // Share draft values across documents in the same group (by groupId),
+  // and keep standalone templates isolated by template ID.
+  const [draftsByScope, setDraftsByScope] = useState<
     Record<string, Record<string, string>>
   >({});
   const [outputNameByTemplate, setOutputNameByTemplate] = useState<
     Record<string, string>
   >({});
 
-  const [isExportingDocx, setIsExportingDocx] = useState(false);
+  const [isExportingSource, setIsExportingSource] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
 
-  // Sync selected template ID with URL parameter or first available template
+  // Sync selected template ID with URL parameter or primary default document
   useEffect(() => {
     if (isTemplatesLoading) return;
 
@@ -65,7 +75,10 @@ export function StudioWorkspace() {
     }
 
     if (!selectedId || !templates.some((t) => t.id === selectedId)) {
-      setSelectedId(templates[0].id);
+      const preferred =
+        templates.find((t) => t.defaultKey === "pergantian-user:dokumen") ??
+        templates[0];
+      setSelectedId(preferred.id);
     }
   }, [urlTemplateId, templates, isTemplatesLoading, selectedId]);
 
@@ -99,15 +112,43 @@ export function StudioWorkspace() {
     };
   }, [selectedId, getTemplateById]);
 
+  const groupSiblings = useMemo(() => {
+    if (!activeTemplate?.groupId) return [];
+    return templates
+      .filter((t) => t.groupId === activeTemplate.groupId)
+      .sort((a, b) => (a.groupOrder ?? 99) - (b.groupOrder ?? 99));
+  }, [activeTemplate, templates]);
+
   const fieldDescriptors = useMemo(() => {
     if (!activeTemplate) return [];
     return buildFieldDescriptors(activeTemplate.fields);
   }, [activeTemplate]);
 
+  // All unique variable keys across the active group (or single template),
+  // enabling smart case-aware sync (e.g. `nama_instansi` -> `NAMA_INSTANSI` in uppercase).
+  const scopeFieldKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (groupSiblings.length > 0) {
+      for (const sibling of groupSiblings) {
+        for (const k of sibling.fields) keys.add(k);
+      }
+    }
+    if (activeTemplate) {
+      for (const k of activeTemplate.fields) keys.add(k);
+    }
+    return Array.from(keys);
+  }, [groupSiblings, activeTemplate]);
+
+  const draftScopeKey = activeTemplate
+    ? activeTemplate.groupId
+      ? `group:${activeTemplate.groupId}`
+      : `tpl:${activeTemplate.id}`
+    : null;
+
   const currentValues = useMemo(() => {
-    if (!activeTemplate) return {};
-    return draftsByTemplate[activeTemplate.id] ?? {};
-  }, [activeTemplate, draftsByTemplate]);
+    if (!draftScopeKey) return {};
+    return draftsByScope[draftScopeKey] ?? {};
+  }, [draftScopeKey, draftsByScope]);
 
   const currentOutputName = activeTemplate
     ? (outputNameByTemplate[activeTemplate.id] ?? activeTemplate.name)
@@ -120,6 +161,7 @@ export function StudioWorkspace() {
 
   const handleUploadNew = () => {
     openUploadModal({
+      defaultGroupId: activeTemplate?.groupId,
       onSuccess: (created) => {
         setSelectedId(created.id);
         router.replace(`/studio?template=${created.id}`);
@@ -127,15 +169,39 @@ export function StudioWorkspace() {
     });
   };
 
+  const propagateCaseVariants = (
+    targetMap: Record<string, string>,
+    sourceKey: string,
+    value: string
+  ) => {
+    targetMap[sourceKey] = value;
+    const sourceLower = sourceKey.toLowerCase();
+    const sourceIsAllCaps = isAllCapsVariableKey(sourceKey);
+
+    for (const siblingKey of scopeFieldKeys) {
+      if (siblingKey === sourceKey) continue;
+      if (siblingKey.toLowerCase() !== sourceLower) continue;
+
+      const siblingIsAllCaps = isAllCapsVariableKey(siblingKey);
+      if (!sourceIsAllCaps && siblingIsAllCaps) {
+        // Propagate mixed/lowercase input to ALL-CAPS header tags in uppercase
+        targetMap[siblingKey] = value.toUpperCase();
+      } else if (!sourceIsAllCaps && !siblingIsAllCaps) {
+        targetMap[siblingKey] = value;
+      }
+    }
+  };
+
   const handleChangeValue = (key: string, value: string) => {
-    if (!activeTemplate) return;
-    setDraftsByTemplate((prev) => ({
-      ...prev,
-      [activeTemplate.id]: {
-        ...(prev[activeTemplate.id] ?? {}),
-        [key]: value,
-      },
-    }));
+    if (!draftScopeKey) return;
+    setDraftsByScope((prev) => {
+      const nextScope = { ...(prev[draftScopeKey] ?? {}) };
+      propagateCaseVariants(nextScope, key, value);
+      return {
+        ...prev,
+        [draftScopeKey]: nextScope,
+      };
+    });
   };
 
   const handleChangeOutputName = (name: string) => {
@@ -147,23 +213,38 @@ export function StudioWorkspace() {
   };
 
   const handleFillDummy = () => {
-    if (!activeTemplate) return;
+    if (!draftScopeKey || !activeTemplate) return;
     const dummy = generateDummyData(fieldDescriptors);
-    setDraftsByTemplate((prev) => ({
-      ...prev,
-      [activeTemplate.id]: dummy,
-    }));
+    setDraftsByScope((prev) => {
+      const nextScope = { ...(prev[draftScopeKey] ?? {}) };
+      for (const [k, v] of Object.entries(dummy)) {
+        propagateCaseVariants(nextScope, k, v);
+      }
+      return {
+        ...prev,
+        [draftScopeKey]: nextScope,
+      };
+    });
     toast.success("Data dummy berhasil diisikan", {
-      description: "Siap diunduh sebagai file Word (.docx) atau PDF (.pdf).",
+      description:
+        activeTemplate.fileType === "xlsx"
+          ? "Siap diunduh sebagai file Excel (.xlsx) atau PDF (.pdf)."
+          : "Siap diunduh sebagai file Word (.docx) atau PDF (.pdf).",
     });
   };
 
   const handleResetForm = () => {
-    if (!activeTemplate) return;
-    setDraftsByTemplate((prev) => ({
-      ...prev,
-      [activeTemplate.id]: {},
-    }));
+    if (!draftScopeKey) return;
+    setDraftsByScope((prev) => {
+      const nextScope = { ...(prev[draftScopeKey] ?? {}) };
+      for (const f of fieldDescriptors) {
+        delete nextScope[f.key];
+      }
+      return {
+        ...prev,
+        [draftScopeKey]: nextScope,
+      };
+    });
     toast.info("Form input telah dikosongkan");
   };
 
@@ -179,35 +260,50 @@ export function StudioWorkspace() {
     });
   };
 
-  const handleExportDocx = async () => {
+  const handleExportSource = async () => {
     if (!activeTemplate) return;
-    setIsExportingDocx(true);
+    setIsExportingSource(true);
     try {
-      const fileName = await downloadFilledDocx({
-        templateBuffer: activeTemplate.fileData,
-        outputName: currentOutputName.trim() || activeTemplate.name,
-        values: currentValues,
-        fields: fieldDescriptors,
-      });
+      const isExcel = activeTemplate.fileType === "xlsx";
+      const outputName = currentOutputName.trim() || activeTemplate.name;
+
+      const fileName = isExcel
+        ? await downloadFilledXlsx({
+            templateBuffer: activeTemplate.fileData,
+            outputName,
+            values: currentValues,
+            fields: fieldDescriptors,
+          })
+        : await downloadFilledDocx({
+            templateBuffer: activeTemplate.fileData,
+            outputName,
+            values: currentValues,
+            fields: fieldDescriptors,
+          });
 
       await recordExport({
         templateId: activeTemplate.id,
         templateName: activeTemplate.name,
-        format: "docx",
+        format: isExcel ? "xlsx" : "docx",
         fileName,
       });
 
-      toast.success("Dokumen Word (.docx) berhasil dibuat", {
-        description: `File "${fileName}" telah diunduh.`,
-      });
+      toast.success(
+        isExcel
+          ? "Dokumen Excel (.xlsx) berhasil dibuat"
+          : "Dokumen Word (.docx) berhasil dibuat",
+        {
+          description: `File "${fileName}" telah diunduh.`,
+        }
+      );
     } catch (err) {
-      console.error("Export DOCX failed:", err);
-      toast.error("Gagal memproses dokumen Word (.docx)", {
+      console.error("Export source document failed:", err);
+      toast.error("Gagal memproses dokumen", {
         description:
           err instanceof Error ? err.message : "Terjadi kesalahan pemrosesan.",
       });
     } finally {
-      setIsExportingDocx(false);
+      setIsExportingSource(false);
     }
   };
 
@@ -215,16 +311,30 @@ export function StudioWorkspace() {
     if (!activeTemplate) return;
     setIsExportingPdf(true);
     try {
-      const filledBuffer = renderFilledDocxBuffer(
-        activeTemplate.fileData,
-        currentValues,
-        fieldDescriptors
-      );
+      const isExcel = activeTemplate.fileType === "xlsx";
+
+      const filledBuffer = isExcel
+        ? renderFilledXlsxBuffer(
+            activeTemplate.fileData,
+            currentValues,
+            fieldDescriptors
+          )
+        : renderFilledDocxBuffer(
+            activeTemplate.fileData,
+            currentValues,
+            fieldDescriptors
+          );
+
+      const sheetIndices = isExcel
+        ? getTaggedWorksheetIndices(activeTemplate.fileData)
+        : undefined;
 
       const { fileName } = await downloadFilledPdf({
-        filledDocxBuffer: filledBuffer,
+        filledBuffer,
+        fileType: activeTemplate.fileType,
         outputName: currentOutputName.trim() || activeTemplate.name,
         paperSize: activeTemplate.paperSize,
+        sheetIndices,
       });
 
       await recordExport({
@@ -241,17 +351,21 @@ export function StudioWorkspace() {
       console.error("Export PDF failed:", err);
       toast.error("Gagal mengonversi dokumen ke PDF", {
         description:
-          err instanceof Error ? err.message : "Terjadi kesalahan saat konversi PDF.",
+          err instanceof Error
+            ? err.message
+            : "Terjadi kesalahan saat konversi PDF.",
       });
     } finally {
       setIsExportingPdf(false);
     }
   };
 
-  const handleRestoreSample = async () => {
-    const sample = await restoreSampleTemplate();
-    setSelectedId(sample.id);
-    router.replace(`/studio?template=${sample.id}`);
+  const handleRestoreDefault = async () => {
+    const created = await restoreDefaultGroup();
+    if (created[0]) {
+      setSelectedId(created[0].id);
+      router.replace(`/studio?template=${created[0].id}`);
+    }
   };
 
   return (
@@ -259,11 +373,12 @@ export function StudioWorkspace() {
       <StudioHeader
         templates={templates}
         selectedTemplateId={selectedId}
+        activeFileType={activeTemplate?.fileType ?? "docx"}
         onSelectTemplate={handleSelectTemplate}
         onUploadNew={handleUploadNew}
-        onExportDocx={handleExportDocx}
+        onExportSource={handleExportSource}
         onExportPdf={handleExportPdf}
-        isExportingDocx={isExportingDocx}
+        isExportingSource={isExportingSource}
         isExportingPdf={isExportingPdf}
         hasActiveTemplate={Boolean(activeTemplate)}
       />
@@ -284,20 +399,16 @@ export function StudioWorkspace() {
             Belum Ada Template yang Dipilih
           </h2>
           <p className="mt-1 max-w-md text-sm text-slate-500">
-            Unggah template Word (.docx) Anda sendiri atau muat template contoh bawaan. Aplikasi hanya akan mendeteksi dan mengganti tag{" "}
-            <code className="rounded bg-indigo-50 px-1 py-0.5 font-mono text-xs text-indigo-700">
-              {"{{variabel}}"}
-            </code>{" "}
-            tanpa mengubah layout dokumen asli.
+            Unggah template Word (.docx) atau Excel (.xlsx) Anda sendiri, atau pulihkan grup default Pergantian User.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <Button onClick={handleUploadNew}>
               <Plus className="h-4 w-4" />
               Upload Template Baru
             </Button>
-            <Button variant="outline" onClick={handleRestoreSample}>
+            <Button variant="outline" onClick={handleRestoreDefault}>
               <RotateCcw className="h-4 w-4" />
-              Muat Template Contoh Bawaan
+              Pulihkan Grup Pergantian User
             </Button>
           </div>
         </div>
@@ -305,6 +416,8 @@ export function StudioWorkspace() {
         <div className="flex-1">
           <DynamicFormPanel
             template={activeTemplate}
+            groupSiblings={groupSiblings}
+            onSelectTemplate={handleSelectTemplate}
             fields={fieldDescriptors}
             values={currentValues}
             outputFileName={currentOutputName}
@@ -313,9 +426,9 @@ export function StudioWorkspace() {
             onFillDummy={handleFillDummy}
             onResetForm={handleResetForm}
             onOpenUpdateModal={() => setIsUpdateModalOpen(true)}
-            onExportDocx={handleExportDocx}
+            onExportSource={handleExportSource}
             onExportPdf={handleExportPdf}
-            isExportingDocx={isExportingDocx}
+            isExportingSource={isExportingSource}
             isExportingPdf={isExportingPdf}
           />
         </div>

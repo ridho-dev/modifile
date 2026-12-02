@@ -1,7 +1,13 @@
 "use client";
 
 import React from "react";
-import { FileDown, FileText, Loader2, Upload } from "lucide-react";
+import {
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  Upload,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -10,16 +16,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { TemplateSummary } from "@/types/template";
+import type { TemplateFileType, TemplateSummary } from "@/types/template";
 
 interface StudioHeaderProps {
   templates: TemplateSummary[];
   selectedTemplateId: string | null;
+  activeFileType: TemplateFileType;
   onSelectTemplate: (templateId: string) => void;
   onUploadNew: () => void;
-  onExportDocx: () => void;
+  onExportSource: () => void;
   onExportPdf: () => void;
-  isExportingDocx: boolean;
+  isExportingSource: boolean;
   isExportingPdf: boolean;
   hasActiveTemplate: boolean;
 }
@@ -27,21 +34,23 @@ interface StudioHeaderProps {
 export function StudioHeader({
   templates,
   selectedTemplateId,
+  activeFileType,
   onSelectTemplate,
   onUploadNew,
-  onExportDocx,
+  onExportSource,
   onExportPdf,
-  isExportingDocx,
+  isExportingSource,
   isExportingPdf,
   hasActiveTemplate,
 }: StudioHeaderProps) {
-  const isBusy = isExportingDocx || isExportingPdf;
+  const isBusy = isExportingSource || isExportingPdf;
+  const isExcel = activeFileType === "xlsx";
 
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-4 py-3 sm:px-6">
       {/* Left: Template Selector + Upload */}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-        <div className="w-full min-w-[220px] max-w-[360px] sm:w-auto sm:min-w-[280px]">
+        <div className="w-full min-w-[220px] max-w-[380px] sm:w-auto sm:min-w-[290px]">
           <Select
             value={selectedTemplateId ?? ""}
             onValueChange={onSelectTemplate}
@@ -49,7 +58,11 @@ export function StudioHeader({
           >
             <SelectTrigger aria-label="Pilih template surat">
               <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
+                {isExcel ? (
+                  <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
+                )}
                 <span className="truncate whitespace-nowrap">
                   <SelectValue placeholder="Pilih template tersimpan..." />
                 </span>
@@ -60,7 +73,8 @@ export function StudioHeader({
                 <SelectItem key={tpl.id} value={tpl.id}>
                   <span className="font-medium">{tpl.name}</span>
                   <span className="ml-2 text-xs text-slate-400">
-                    ({tpl.fields.length} variabel)
+                    ({tpl.fileType === "xlsx" ? ".xlsx" : ".docx"} ·{" "}
+                    {tpl.fields.length} variabel)
                   </span>
                 </SelectItem>
               ))}
@@ -80,24 +94,30 @@ export function StudioHeader({
         </Button>
       </div>
 
-      {/* Right: Download Word & PDF Actions */}
+      {/* Right: Download Word/Excel & PDF Actions */}
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"
-          onClick={onExportDocx}
+          onClick={onExportSource}
           disabled={!hasActiveTemplate || isBusy}
-          className="border-indigo-200/90 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800"
+          className={
+            isExcel
+              ? "border-emerald-200/90 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+              : "border-indigo-200/90 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800"
+          }
         >
-          {isExportingDocx ? (
+          {isExportingSource ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Memproses Word...</span>
+              <span>{isExcel ? "Memproses Excel..." : "Memproses Word..."}</span>
             </>
           ) : (
             <>
               <FileDown className="h-4 w-4" />
-              <span>Download Word (.docx)</span>
+              <span>
+                {isExcel ? "Download Excel (.xlsx)" : "Download Word (.docx)"}
+              </span>
             </>
           )}
         </Button>
