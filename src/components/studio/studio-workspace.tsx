@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { UpdateTemplateModal } from "@/components/templates/update-template-modal";
 import { Button } from "@/components/ui/button";
 import { useTemplates } from "@/context/templates-context";
+import type { ExtractSuratResponse } from "@/lib/ai/types";
 import {
   downloadFilledDocx,
   renderFilledDocxBuffer,
@@ -50,6 +51,9 @@ export function StudioWorkspace() {
   // and keep standalone templates isolated by template ID.
   const [draftsByScope, setDraftsByScope] = useState<
     Record<string, Record<string, string>>
+  >({});
+  const [aiFilledByScope, setAiFilledByScope] = useState<
+    Record<string, string[]>
   >({});
   const [outputNameByTemplate, setOutputNameByTemplate] = useState<
     Record<string, string>
@@ -139,6 +143,10 @@ export function StudioWorkspace() {
     return Array.from(keys);
   }, [groupSiblings, activeTemplate]);
 
+  const groupFieldDescriptors = useMemo(() => {
+    return buildFieldDescriptors(scopeFieldKeys);
+  }, [scopeFieldKeys]);
+
   const draftScopeKey = activeTemplate
     ? activeTemplate.groupId
       ? `group:${activeTemplate.groupId}`
@@ -149,6 +157,11 @@ export function StudioWorkspace() {
     if (!draftScopeKey) return {};
     return draftsByScope[draftScopeKey] ?? {};
   }, [draftScopeKey, draftsByScope]);
+
+  const currentAiFilledKeys = useMemo(() => {
+    if (!draftScopeKey) return new Set<string>();
+    return new Set(aiFilledByScope[draftScopeKey] ?? []);
+  }, [draftScopeKey, aiFilledByScope]);
 
   const currentOutputName = activeTemplate
     ? (outputNameByTemplate[activeTemplate.id] ?? activeTemplate.name)
@@ -202,6 +215,73 @@ export function StudioWorkspace() {
         [draftScopeKey]: nextScope,
       };
     });
+    setAiFilledByScope((prev) => {
+      const list = prev[draftScopeKey];
+      if (!list || !list.includes(key)) return prev;
+      return {
+        ...prev,
+        [draftScopeKey]: list.filter((k) => k !== key),
+      };
+    });
+  };
+
+  const handleApplyAiExtracted = ({
+    result,
+    targetKeys,
+  }: {
+    result: ExtractSuratResponse;
+    targetKeys: string[];
+  }) => {
+    if (!draftScopeKey) return;
+
+    const nextAiFilled = new Set<string>();
+
+    setDraftsByScope((prev) => {
+      const nextScope = { ...(prev[draftScopeKey] ?? {}) };
+
+      // 1. Clear all scanned target keys first so missing data stays strictly empty
+      for (const key of targetKeys) {
+        nextScope[key] = "";
+        if (!isAllCapsVariableKey(key)) {
+          const lower = key.toLowerCase();
+          for (const siblingKey of scopeFieldKeys) {
+            if (siblingKey !== key && siblingKey.toLowerCase() === lower) {
+              nextScope[siblingKey] = "";
+            }
+          }
+        }
+      }
+
+      // 2. Apply non-empty extracted values (and sync ALL-CAPS variants like NAMA_INSTANSI)
+      for (const key of targetKeys) {
+        const extractedVal = (result.values[key] ?? "").trim();
+        if (!extractedVal) continue;
+        propagateCaseVariants(nextScope, key, extractedVal);
+        nextAiFilled.add(key);
+        if (!isAllCapsVariableKey(key)) {
+          const lower = key.toLowerCase();
+          for (const siblingKey of scopeFieldKeys) {
+            if (
+              siblingKey !== key &&
+              siblingKey.toLowerCase() === lower &&
+              isAllCapsVariableKey(siblingKey)
+            ) {
+              nextAiFilled.add(siblingKey);
+            }
+          }
+        }
+      }
+
+      return {
+        ...prev,
+        [draftScopeKey]: nextScope,
+      };
+    });
+
+    setAiFilledByScope((prev) => ({
+      ...prev,
+      [draftScopeKey]: Array.from(nextAiFilled),
+    }));
   };
 
   const handleChangeOutputName = (name: string) => {
@@ -225,6 +305,15 @@ export function StudioWorkspace() {
         [draftScopeKey]: nextScope,
       };
     });
+    setAiFilledByScope((prev) => {
+      const list = prev[draftScopeKey];
+      if (!list || list.length === 0) return prev;
+      const activeKeys = new Set(fieldDescriptors.map((f) => f.key));
+      return {
+        ...prev,
+        [draftScopeKey]: list.filter((k) => !activeKeys.has(k)),
+      };
+    });
     toast.success("Data dummy berhasil diisikan", {
       description:
         activeTemplate.fileType === "xlsx"
@@ -235,6 +324,7 @@ export function StudioWorkspace() {
 
   const handleResetForm = () => {
     if (!draftScopeKey) return;
+    const activeKeys = new Set(fieldDescriptors.map((f) => f.key));
     setDraftsByScope((prev) => {
       const nextScope = { ...(prev[draftScopeKey] ?? {}) };
       for (const f of fieldDescriptors) {
@@ -243,6 +333,14 @@ export function StudioWorkspace() {
       return {
         ...prev,
         [draftScopeKey]: nextScope,
+      };
+    });
+    setAiFilledByScope((prev) => {
+      const list = prev[draftScopeKey];
+      if (!list || list.length === 0) return prev;
+      return {
+        ...prev,
+        [draftScopeKey]: list.filter((k) => !activeKeys.has(k)),
       };
     });
     toast.info("Form input telah dikosongkan");
@@ -419,10 +517,13 @@ export function StudioWorkspace() {
             groupSiblings={groupSiblings}
             onSelectTemplate={handleSelectTemplate}
             fields={fieldDescriptors}
+            groupFields={groupFieldDescriptors}
             values={currentValues}
+            aiFilledKeys={currentAiFilledKeys}
             outputFileName={currentOutputName}
             onChangeOutputFileName={handleChangeOutputName}
             onChangeValue={handleChangeValue}
+            onApplyAiExtracted={handleApplyAiExtracted}
             onFillDummy={handleFillDummy}
             onResetForm={handleResetForm}
             onOpenUpdateModal={() => setIsUpdateModalOpen(true)}

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -39,6 +39,17 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
   const renderContent = (isCollapsed: boolean, isMobile = false) => (
     <div className="flex h-full flex-col bg-white">
       {/* Brand Header */}
@@ -62,7 +73,7 @@ export function Sidebar({
                 Modifile
               </span>
               <span className="truncate text-[11px] font-medium text-slate-500">
-                Studio Word &amp; Excel
+                Word, Excel &amp; PDF
               </span>
             </div>
           )}
@@ -129,7 +140,10 @@ export function Sidebar({
       </div>
 
       {/* Main Navigation */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-2">
+      <nav
+        aria-label="Navigasi utama"
+        className="flex-1 space-y-1 overflow-y-auto px-2.5 py-2"
+      >
         {!isCollapsed && (
           <p className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Menu Utama
@@ -147,9 +161,10 @@ export function Sidebar({
             <Link
               key={item.id}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               onClick={isMobile ? onCloseMobile : undefined}
               className={cn(
-                "group flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-medium transition-all duration-150",
+                "group flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus-visible:ring-offset-1",
                 isCollapsed && "justify-center px-0",
                 isActive
                   ? "bg-indigo-50 text-indigo-700 shadow-[inset_0_0_0_1px_rgba(79,70,229,0.14)]"
@@ -252,7 +267,12 @@ export function Sidebar({
 
       {/* Mobile Drawer Overlay */}
       {mobileOpen && (
-        <div className="no-print fixed inset-0 z-50 flex lg:hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu navigasi"
+          className="no-print fixed inset-0 z-50 flex lg:hidden"
+        >
           <div
             className="fixed inset-0 bg-slate-950/40 backdrop-blur-[1px]"
             onClick={onCloseMobile}

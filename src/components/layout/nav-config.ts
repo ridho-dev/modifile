@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   FilePenLine,
+  FileStack,
   type LucideIcon,
 } from "lucide-react";
 
@@ -32,5 +33,12 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Deteksi {{variabel}} & ganti teks pada file .docx asli",
     href: "/studio",
     icon: FilePenLine,
+  },
+  {
+    id: "pdf-tools",
+    label: "Kelola PDF",
+    description: "Gabung, pisah, susun, putar, sisip & ekstrak halaman PDF",
+    href: "/pdf-tools",
+    icon: FileStack,
   },
 ];

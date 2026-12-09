@@ -14,6 +14,7 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Type,
   Wand2,
 } from "lucide-react";
@@ -23,22 +24,30 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { ExtractSuratResponse } from "@/lib/ai/types";
 import { cn, formatFileSize, formatIndonesianDate } from "@/lib/utils";
 import type {
   FieldDescriptor,
   TemplateRecord,
   TemplateSummary,
 } from "@/types/template";
+import { AiSuratExtractorCard } from "./ai-surat-extractor-card";
 
 interface DynamicFormPanelProps {
   template: TemplateRecord;
   groupSiblings: TemplateSummary[];
   onSelectTemplate: (templateId: string) => void;
   fields: FieldDescriptor[];
+  groupFields: FieldDescriptor[];
   values: Record<string, string>;
+  aiFilledKeys: Set<string>;
   outputFileName: string;
   onChangeOutputFileName: (name: string) => void;
   onChangeValue: (key: string, value: string) => void;
+  onApplyAiExtracted: (params: {
+    result: ExtractSuratResponse;
+    targetKeys: string[];
+  }) => void;
   onFillDummy: () => void;
   onResetForm: () => void;
   onOpenUpdateModal: () => void;
@@ -53,10 +62,13 @@ export function DynamicFormPanel({
   groupSiblings,
   onSelectTemplate,
   fields,
+  groupFields,
   values,
+  aiFilledKeys,
   outputFileName,
   onChangeOutputFileName,
   onChangeValue,
+  onApplyAiExtracted,
   onFillDummy,
   onResetForm,
   onOpenUpdateModal,
@@ -245,6 +257,15 @@ export function DynamicFormPanel({
         </CardContent>
       </Card>
 
+      {/* Gemini AI Incoming Regional Letter Auto-Fill Card */}
+      <AiSuratExtractorCard
+        template={template}
+        groupSiblings={groupSiblings}
+        activeFields={fields}
+        groupFields={groupFields}
+        onApplyExtracted={onApplyAiExtracted}
+      />
+
       {/* Main Dynamic Variable Form Card */}
       <Card className="overflow-hidden border-slate-200/90 bg-white">
         <CardHeader className="space-y-3 border-b border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-6">
@@ -379,9 +400,14 @@ export function DynamicFormPanel({
                       >
                         <FieldIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                         <span>{field.label}</span>
-                        {isFilled && (
+                        {isFilled && aiFilledKeys.has(field.key) ? (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600">
+                            <Sparkles className="h-2.5 w-2.5" />
+                            AI
+                          </span>
+                        ) : isFilled ? (
                           <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                        )}
+                        ) : null}
                       </Label>
                       <code className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
                         {`{{${field.key}}}`}
